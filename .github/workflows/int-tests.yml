@@ -148,10 +148,24 @@ jobs:
           uv pip install -q --python .venv-tools/bin/python confluent-kafka==2.6.0 pyyaml
           .venv-tools/bin/python -c "import confluent_kafka,yaml;print('confluent-kafka',confluent_kafka.__version__)"
 
-      # Recorded BEFORE anything is deployed. Every assertion later about "the
-      # dry run changed nothing" is measured against this file, and it is
-      # compared again in an `if: always()` step so an early failure still tells
-      # you whether the broker was left alone.
+      # The broker declares no volumes. A recreate wipes payments.events and
+      # payments-reconciler, and the next step would then fail while recording
+      # a baseline that does not exist. seed_kafka.sh is idempotent by teardown:
+      # it rebuilds the same topic/group/uneven-lag state every time. Record
+      # AFTER this so the before/after comparison is against a known fixture,
+      # not against whatever happened to be left on the box.
+      - name: Establish the Kafka demo fixture
+        run: |
+          set -euo pipefail
+          tools/seed_kafka.sh \
+            --topic "$TOPIC" \
+            --group "$GROUP_ID" \
+            --bootstrap "$BOOTSTRAP_HOST"
+
+      # Recorded AFTER the fixture is in place and BEFORE anything is deployed.
+      # Every assertion later about "the dry run changed nothing" is measured
+      # against this file, and it is compared again in an `if: always()` step
+      # so an early failure still tells you whether the broker was left alone.
       - name: Record the offsets this job must not change
         run: |
           set -euo pipefail
@@ -160,7 +174,7 @@ jobs:
             | awk -v t="$TOPIC" 'NR>1 && $2==t {print $2"\t"$3"\t"$4}' | sort > "$OUT_DIR/offsets-before.tsv"
           test -s "$OUT_DIR/offsets-before.tsv" || {
             echo "::error::group '$GROUP_ID' has no committed offsets for '$TOPIC'."
-            echo "STAG's demo state is missing. Re-seed with tools/reset_demo.sh restore stag."
+            echo "tools/seed_kafka.sh ran but left no usable baseline. Check the seed step."
             exit 1
           }
           cat "$OUT_DIR/offsets-before.tsv"
@@ -452,7 +466,7 @@ jobs:
           if diff -q "$OUT_DIR/offsets-before.tsv" "$OUT_DIR/offsets-final.tsv" >/dev/null; then
             echo "broker untouched by this run"
           else
-            echo "::error::this job changed committed offsets. Restore with: tools/reset_demo.sh restore stag"
+            echo "::error::this job changed committed offsets. Re-seed with: tools/seed_kafka.sh"
             diff -u "$OUT_DIR/offsets-before.tsv" "$OUT_DIR/offsets-final.tsv" || true
             exit 1
           fi

@@ -313,6 +313,44 @@ class ShippedWorkflowsTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             generate(path, "dry-run", allow=False)
 
+    def test_int_seeds_the_fixture_before_recording_offsets(self):
+        """INT must not assume yesterday's demo group is still on the broker.
+
+        The first real Dry Run 2 failure was an empty payments-reconciler after
+        a broker recreate. The recovery text pointed at an untracked script.
+        """
+        path = os.path.join(WORKFLOWS, "int-tests.yml")
+        with open(path) as fh:
+            text = fh.read()
+        seed_at = text.find("tools/seed_kafka.sh")
+        record_at = text.find("Record the offsets this job must not change")
+        self.assertNotEqual(seed_at, -1, "INT must call tools/seed_kafka.sh")
+        self.assertNotEqual(record_at, -1, "INT must still record a baseline")
+        self.assertLess(
+            seed_at,
+            record_at,
+            "the fixture must be established before the before-offsets snapshot",
+        )
+        self.assertIn("offsets-before.tsv", text)
+        self.assertIn("offsets-after.tsv", text)
+        self.assertIn("offsets-final.tsv", text)
+        self.assertNotIn("reset_demo.sh restore stag", text)
+
+    def test_prod_workflows_do_not_reseed(self):
+        """Seeding is INT fixture setup. Doing it on PROD would wipe the
+        offsets a promotion is supposed to review."""
+        for name in ("offset-change-prod.yml", "prod-deploy.yml"):
+            path = os.path.join(WORKFLOWS, name)
+            if not os.path.exists(path):
+                self.fail(f"expected PROD workflow {name} to exist")
+            with open(path) as fh:
+                text = fh.read()
+            self.assertNotIn(
+                "seed_kafka.sh",
+                text,
+                f"{name} must not re-seed Kafka",
+            )
+
 
 class ShellFailureModeTest(unittest.TestCase):
     """Two idioms that report a SUCCESSFUL outcome as a red job.
