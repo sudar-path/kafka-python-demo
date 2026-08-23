@@ -21,6 +21,7 @@ import datetime as dt
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Sequence
 
+from airflow.exceptions import AirflowException
 from airflow.models import BaseOperator
 from airflow.providers.apache.kafka.hooks.client import KafkaAdminClientHook
 
@@ -97,7 +98,6 @@ class ResetConsumerGroupOffsetsOperator(BaseOperator):
         "group_id",
         "topics",
         "to_timestamp",
-        "dry_run",
         "kafka_config_id",
     )
 
@@ -141,14 +141,23 @@ class ResetConsumerGroupOffsetsOperator(BaseOperator):
 
         previews: list[dict[str, Any]] = []
         for topic in topic_list:
-            diff = compute_diff(
-                admin,
-                group=self.group_id,
-                topic=topic,
-                mode="to_timestamp",
-                value=millis,
-                value_raw=str(self.to_timestamp),
-            )
+            # compute_diff() is a CLI function and reports fatal input errors by
+            # calling sys.exit(). Inside a worker that would tear the process
+            # down past Airflow's error handling: the task ends up "failed" with
+            # no message, no traceback, and nothing in the task log to act on.
+            try:
+                diff = compute_diff(
+                    admin,
+                    group=self.group_id,
+                    topic=topic,
+                    mode="to_timestamp",
+                    value=millis,
+                    value_raw=str(self.to_timestamp),
+                )
+            except SystemExit as exc:
+                raise AirflowException(
+                    f"offset diff failed for topic {topic!r} (group {self.group_id!r}): {exc}"
+                ) from exc
             self.log.info("%s", render_table(diff))
             if not self.dry_run:
                 apply_seek(admin, asdict(diff))

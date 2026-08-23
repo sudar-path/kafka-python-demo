@@ -26,6 +26,7 @@ from unittest import mock
 
 import pytest
 
+from airflow.exceptions import AirflowException
 from airflow.providers.apache.kafka.operators.reset_offsets import (
     ResetConsumerGroupOffsetsOperator,
     _to_epoch_millis,
@@ -88,9 +89,13 @@ class TestResetConsumerGroupOffsetsOperator:
         right things are IN it -- specifically every constructor argument
         a DAG author might template. Leave ``to_timestamp`` out and
         ``{{ data_interval_start }}`` arrives as a literal string.
+
+        ``dry_run`` is deliberately not templated: a Jinja-rendered
+        ``"false"`` is truthy in Python and would commit offsets.
         """
-        for field in ("group_id", "topics", "to_timestamp", "dry_run", "kafka_config_id"):
+        for field in ("group_id", "topics", "to_timestamp", "kafka_config_id"):
             assert field in operator.template_fields
+        assert "dry_run" not in operator.template_fields
 
     def test_execute_goes_through_the_hook(self, operator):
         """Patch the hook where the operator imports it, not at the hooks
@@ -141,6 +146,22 @@ class TestResetConsumerGroupOffsetsOperator:
         assert apply.call_args.args[0] is admin
         assert apply.call_args.args[1]["topic"] == "orders"
         assert apply.call_args.args[1]["group"] == "etl_orders"
+
+    def test_cli_exit_becomes_airflow_exception(self, operator):
+        """compute_diff reports fatal errors with sys.exit(). Unhandled,
+        that kills the worker past Airflow's error handling.
+        """
+        with mock.patch(
+            "airflow.providers.apache.kafka.operators.reset_offsets.KafkaAdminClientHook"
+        ), mock.patch(
+            "airflow.providers.apache.kafka.operators.reset_offsets.compute_diff",
+            side_effect=SystemExit("topic 'orders' not found on broker:9092"),
+        ), mock.patch(
+            "airflow.providers.apache.kafka.operators.reset_offsets.apply_seek"
+        ) as apply:
+            with pytest.raises(AirflowException, match="not found"):
+                operator.execute({})
+        apply.assert_not_called()
 
 
 class TestToEpochMillis:
