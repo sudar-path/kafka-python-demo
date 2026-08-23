@@ -207,19 +207,22 @@ class QAViewTest(unittest.TestCase):
         self.assertIn("touchpoint 5", after.split("## Gaps")[1])
 
     def test_the_real_gaps_are_named(self):
-        """docs, newsfragment and version_compat are genuinely absent from
-        contribution/. The view must say so on the real tree, unprompted --
-        surfacing your own incompleteness is the only reason QA would trust
+        """version_compat is genuinely absent from contribution/. Docs and
+        the newsfragment are present. The view must name only the remaining
+        gap -- surfacing incompleteness is the only reason QA would trust
         anything else in the report."""
         gaps = qa_view(REPO).split("## Gaps")[1]
-        for expected in ("docs index entry", "changelog / newsfragment", "version_compat"):
-            self.assertIn(expected, gaps)
+        self.assertIn("version_compat", gaps)
+        self.assertNotIn("docs index entry", gaps)
+        self.assertNotIn("changelog / newsfragment", gaps)
 
     def test_what_is_present_is_present(self):
         text = qa_view(REPO)
         self.assertIn("| 2 | operator module | yes |", text)
+        self.assertIn("| 4 | docs index entry | yes |", text)
         self.assertIn("| 6 | integration test | yes |", text)
         self.assertIn("| 7 | system test / example DAG | yes |", text)
+        self.assertIn("| 8 | changelog / newsfragment | yes |", text)
 
     def test_every_layer_states_a_limit(self):
         """A layer whose 'cannot prove' is empty is a layer nobody thought hard
