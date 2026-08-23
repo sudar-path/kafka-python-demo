@@ -127,17 +127,17 @@ perl -0pi -e 's/^#\n# Licensed to the Apache.*?# under the License\.\n//s' \
 EOF
 
 break_case KAFKA-003 "list_topics(topic=...) -- silently CREATES the topic" <<'EOF'
-perl -0pi -e 's/(        self\._require_empty_group\(admin\))/        admin.list_topics(topic=self.topics[0])\n$1/' \
+perl -0pi -e 's/(        admin = hook\.get_conn\n)/$1        admin.list_topics(topic=self.topics[0])\n/' \
   contribution/providers/apache/kafka/src/airflow/providers/apache/kafka/operators/reset_offsets.py
 EOF
 
 break_case KAFKA-001 "list_groups() -- removed in confluent-kafka 2.x" <<'EOF'
-perl -0pi -e 's/(        self\._require_empty_group\(admin\))/        admin.list_groups()\n$1/' \
+perl -0pi -e 's/(        admin = hook\.get_conn\n)/$1        admin.list_groups()\n/' \
   contribution/providers/apache/kafka/src/airflow/providers/apache/kafka/operators/reset_offsets.py
 EOF
 
 break_case KAFKA-002 "import from the wrong confluent_kafka submodule" <<'EOF'
-perl -0pi -e 's/^from airflow\.exceptions import AirflowException$/from confluent_kafka.admin import TopicPartition\nfrom airflow.exceptions import AirflowException/m' \
+perl -0pi -e 's/^from airflow\.models import BaseOperator$/from confluent_kafka.admin import TopicPartition\nfrom airflow.models import BaseOperator/m' \
   contribution/providers/apache/kafka/src/airflow/providers/apache/kafka/operators/reset_offsets.py
 EOF
 
