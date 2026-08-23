@@ -1,0 +1,1 @@
+Add ``ResetConsumerGroupOffsetsOperator`` to reset a Kafka consumer group to a point in time. Defaults to dry-run so omitting the flag cannot mutate offsets.
