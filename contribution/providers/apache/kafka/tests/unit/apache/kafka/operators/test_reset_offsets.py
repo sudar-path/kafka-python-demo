@@ -26,7 +26,6 @@ code is untested, which is the worst outcome available.
 from __future__ import annotations
 
 import datetime as dt
-import logging
 import re
 from unittest import mock
 
@@ -257,15 +256,24 @@ class TestResetConsumerGroupOffsetsOperator:
                     _operator(to_timestamp=str(EPOCH_MS)).execute(context)
         assert _compute_kw(compute.call_args)["value"] == EPOCH_MS
 
-    def test_execute_logs_the_seek_line_int_parses(self, caplog):
-        """INT greps task logs for ``seek: to_timestamp <epoch> (<raw>)``."""
+    def test_execute_logs_the_seek_line_int_parses(self):
+        """INT greps task logs for ``seek: to_timestamp <epoch> (<raw>)``.
+
+        Do not use pytest's ``caplog`` here: Airflow's pytest plugin replaces
+        it with a structlog capture that imports ``airflow_shared``, which is
+        not on the INT venv path. Patch the operator logger instead.
+        """
         admin = _Admin()
-        with caplog.at_level(logging.INFO):
-            with mock.patch(HOOK, return_value=_hook(admin)):
-                with mock.patch(COMPUTE, return_value=_diff()):
-                    with mock.patch(APPLY):
-                        _operator(to_timestamp=ISO_Z).execute({})
-        logged = "\n".join(r.message for r in caplog.records)
+        op = _operator(to_timestamp=ISO_Z)
+        with mock.patch(HOOK, return_value=_hook(admin)):
+            with mock.patch(COMPUTE, return_value=_diff()):
+                with mock.patch(APPLY):
+                    with mock.patch.object(op.log, "info") as log_info:
+                        op.execute({})
+        logged = "\n".join(
+            call.args[1] if len(call.args) > 1 else str(call.args[0])
+            for call in log_info.call_args_list
+        )
         assert re.search(r"seek: to_timestamp \d+ \([^)]+\)", logged)
 
     def test_iso_z_value_is_passed_through_to_compute_diff(self):
